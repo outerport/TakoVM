@@ -82,9 +82,7 @@ def resolve_scope_workspace(scope: str) -> Path:
         # Very conservative charset — no path traversal via the id.
         safe = "".join(c for c in session_id if c.isalnum() or c in "-_")
         if safe != session_id:
-            raise ValueError(
-                f"agent-session id has disallowed characters: {session_id!r}"
-            )
+            raise ValueError(f"agent-session id has disallowed characters: {session_id!r}")
         return AGENT_SESSION_WORKSPACE_ROOT / session_id
     raise ValueError(f"Unknown scope: {scope!r}")
 
@@ -142,9 +140,7 @@ class SessionManager:
         )
         result = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if result.returncode != 0:
-            raise RuntimeError(
-                f"docker run failed: {result.stderr.strip()}"
-            )
+            raise RuntimeError(f"docker run failed: {result.stderr.strip()}")
 
         record = _SessionRecord(
             session_id=session_id,
@@ -183,9 +179,7 @@ class SessionManager:
             try:
                 kill_container(r.container_name)
             except Exception:
-                logger.exception(
-                    "Error killing session container %s", r.container_name
-                )
+                logger.exception("Error killing session container %s", r.container_name)
 
 
 def _validate_workspace(workspace: Path) -> None:
@@ -197,9 +191,7 @@ def _validate_workspace(workspace: Path) -> None:
             return
         except ValueError:
             continue
-    raise ValueError(
-        f"workspace must be under one of {WORKSPACE_PREFIX_ALLOWLIST}, got {resolved}"
-    )
+    raise ValueError(f"workspace must be under one of {WORKSPACE_PREFIX_ALLOWLIST}, got {resolved}")
 
 
 # ---------------------------------------------------------------------------

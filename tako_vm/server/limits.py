@@ -158,7 +158,12 @@ class ApiProtectionMiddleware:
             try:
                 return next(buffered_messages_iter)
             except StopIteration:
-                return {"type": "http.request", "body": b"", "more_body": False}
+                # Past the buffered body, use the server's receive(), which blocks
+                # until the client disconnects. Below ASGI spec 2.4, Starlette's
+                # StreamingResponse, and in some releases its FileResponse, call
+                # receive() in a loop until "http.disconnect": one that returns at
+                # once spins that loop, which never yields to the event loop.
+                return await receive()
 
         await self.app(scope, replay_receive, send)
 

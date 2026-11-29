@@ -798,9 +798,7 @@ async def execute_code(request: ExecuteRequest):
         # caller can fix the request rather than running with a different
         # security profile than they asked for.
         logger.info("Job %s rejected: %s", job_id, str(e))
-        raise HTTPException(
-            status_code=400, detail=sanitize_error(str(e))
-        ) from e
+        raise HTTPException(status_code=400, detail=sanitize_error(str(e))) from e
     except Exception as e:
         logger.error("Job %s error: %s", job_id, str(e), exc_info=True)
         # Sanitize error message to avoid leaking sensitive info
