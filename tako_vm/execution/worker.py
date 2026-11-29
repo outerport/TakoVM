@@ -992,8 +992,14 @@ class CodeExecutor:
         cmd.append(image_name)
 
         try:
+            # The sandboxed code chooses the bytes it writes, so decoding must never raise.
             result = subprocess.run(
-                cmd, timeout=timeout, capture_output=True, text=True, check=False
+                cmd,
+                timeout=timeout,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                check=False,
             )
 
             # Record success with circuit breaker

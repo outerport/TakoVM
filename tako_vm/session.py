@@ -127,7 +127,11 @@ def run_docker_exec(
     timeout: int,
     env: Optional[Dict[str, str]] = None,
 ) -> SessionExecResult:
-    """Run ``docker exec ... bash -c "command"`` and return the result."""
+    """Run ``docker exec ... bash -c "command"`` and return the result.
+
+    ``stdout`` and ``stderr`` are read as UTF-8, with U+FFFD for bytes that are
+    not: the command chooses what it writes, so decoding must never raise.
+    """
     exec_cmd: List[str] = ["docker", "exec", "-w", cwd]
     if env:
         for k, v in env.items():
@@ -137,7 +141,12 @@ def run_docker_exec(
     start = time.time()
     try:
         proc = subprocess.run(
-            exec_cmd, capture_output=True, text=True, timeout=timeout, check=False
+            exec_cmd,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            check=False,
         )
         duration_ms = int((time.time() - start) * 1000)
         return SessionExecResult(
