@@ -9,6 +9,9 @@ jobs:
   test:
     # Not ubuntu-latest (26.04): actions/python-versions has no Python 3.9 build for it.
     runs-on: ubuntu-24.04
+    # pytest's --timeout cannot end a hang that never yields; without this limit such a
+    # run holds the runner for GitHub's six-hour default.
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:16
