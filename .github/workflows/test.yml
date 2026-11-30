@@ -6,6 +6,65 @@ on:
   pull_request:
 
 jobs:
+  probe-restrictions:
+    # Throwaway probe, not for merge: does a job container start with
+    # capability restrictions and/or the seccomp profile on, under runc and runsc?
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Host
+        run: |
+          uname -a; cat /etc/os-release | head -3; id
+          docker version; docker info --format '{{json .Runtimes}} {{.SecurityOptions}} cgroup={{.CgroupVersion}}'
+          runc --version || true
+      - name: Install runsc
+        env:
+          GVISOR_RELEASE: "20260427.0"
+        run: |
+          set -euo pipefail
+          base="https://storage.googleapis.com/gvisor/releases/release/${GVISOR_RELEASE}/$(uname -m)"
+          sudo curl -fsSL "${base}/runsc" -o /usr/local/bin/runsc
+          sudo curl -fsSL "${base}/runsc.sha512" -o /tmp/runsc.sha512
+          sudo curl -fsSL "${base}/containerd-shim-runsc-v1" -o /usr/local/bin/containerd-shim-runsc-v1
+          sudo curl -fsSL "${base}/containerd-shim-runsc-v1.sha512" -o /tmp/containerd-shim-runsc-v1.sha512
+          ( cd /usr/local/bin && sudo sha512sum -c /tmp/runsc.sha512 && sudo sha512sum -c /tmp/containerd-shim-runsc-v1.sha512 )
+          sudo chmod 755 /usr/local/bin/runsc /usr/local/bin/containerd-shim-runsc-v1
+          sudo /usr/local/bin/runsc install
+          sudo systemctl restart docker
+          docker run --rm --runtime=runsc hello-world
+      - name: Raw docker runs, uid-1000 image CMD (no root entrypoint)
+        run: |
+          code="$PWD/.github/probe"
+          prof="$PWD/tako_vm/seccomp_profile.json"
+          for rt in runc runsc; do
+            for caps in off on; do
+              for sec in off on; do
+                args=(--rm --init --read-only --network=none --pids-limit=100 --user=1000:1000
+                      --mount=type=bind,source=$code,target=/code,readonly)
+                [ "$rt" = runsc ] && args+=(--runtime=runsc)
+                [ "$caps" = on ] && args+=(--cap-drop=ALL --cap-add=SETUID --cap-add=SETGID)
+                [ "$sec" = on ] && args+=("--security-opt=seccomp=$prof")
+                echo "== rt=$rt caps=$caps seccomp=$sec"
+                if out=$(docker run "${args[@]}" python:3.12-slim python -u /code/main.py 2>&1); then
+                  echo "STARTED $out"
+                else
+                  echo "FAILED exit=$? $out"
+                fi
+              done
+            done
+          done
+      - name: Build executor image
+        run: docker build -t code-executor:latest -f docker/Dockerfile.executor .
+      - name: CodeExecutor jobs, code-executor image and a base_image job type
+        env:
+          TAKO_VM_DATA_DIR: ${{ runner.temp }}/tako-data
+        run: |
+          pip install -e ".[server]"
+          python .github/probe/probe.py code-executor:latest
+          python .github/probe/probe.py python:3.12-slim base
   test:
     # Not ubuntu-latest (26.04): actions/python-versions has no Python 3.9 build for it.
     runs-on: ubuntu-24.04
