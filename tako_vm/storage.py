@@ -227,6 +227,18 @@ class ExecutionStorage:
 
                         await conn.execute(sql)
                         logger.info("Applied database migration %s", version)
+
+                # The lock-polling SELECT opened this transaction, so each
+                # conn.transaction() above is only a savepoint. Commit while the
+                # lock is still held: an init that took the lock before this
+                # commit would not see schema_migrations and would fail creating it.
+                await conn.commit()
+            except BaseException:
+                # End the transaction before the unlock here too. An error outside
+                # a savepoint (the CREATE TABLE, the commit) leaves it aborted, and
+                # the unlock would then raise InFailedSqlTransaction over that error.
+                await conn.rollback()
+                raise
             finally:
                 await conn.execute("SELECT pg_advisory_unlock(%s)", (MIGRATION_LOCK_ID,))
 
