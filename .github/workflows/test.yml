@@ -56,6 +56,27 @@ jobs:
               done
             done
           done
+      - name: runsc registered with --oci-seccomp
+        run: |
+          sudo /usr/local/bin/runsc install --runtime=runsc-oci -- --oci-seccomp
+          sudo systemctl restart docker
+          docker info --format '{{json .Runtimes}}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["runsc-oci"])'
+          code="$PWD/.github/probe"
+          prof="$PWD/tako_vm/seccomp_profile.json"
+          for caps in off on; do
+            for sec in off on; do
+              args=(--rm --init --read-only --network=none --pids-limit=100 --user=1000:1000 --runtime=runsc-oci
+                    --mount=type=bind,source=$code,target=/code,readonly)
+              [ "$caps" = on ] && args+=(--cap-drop=ALL --cap-add=SETUID --cap-add=SETGID)
+              [ "$sec" = on ] && args+=("--security-opt=seccomp=$prof")
+              echo "== rt=runsc-oci caps=$caps seccomp=$sec"
+              if out=$(docker run "${args[@]}" python:3.12-slim python -u /code/main.py 2>&1); then
+                echo "STARTED $out"
+              else
+                echo "FAILED exit=$? $out"
+              fi
+            done
+          done
       - name: Build executor image
         run: docker build -t code-executor:latest -f docker/Dockerfile.executor .
       - name: CodeExecutor jobs, code-executor image and a base_image job type
