@@ -148,6 +148,14 @@ The profile is at `tako_vm/seccomp_profile.json`:
 }
 ```
 
+### Session Containers
+
+A session container (`LocalTakoSession`, and the server's `/sessions`) does not use the job profile above, and `enable_seccomp` and `seccomp_profile_path` do not apply to it. Under gVisor it runs with `tako_vm/session_seccomp_profile.json`: Docker's default seccomp profile with `clone3` allowed. Under runc, and on Docker Desktop, it gets no option and Docker's default applies.
+
+gVisor applies a container's seccomp profile only when runsc is registered with the runtime argument `--oci-seccomp` (`runsc install -- --oci-seccomp`). Docker's default profile answers `clone3` with `ENOSYS` so that glibc falls back to `clone`, whose flags seccomp can filter. runsc releases before release-20261012.0 return `EPERM` for that rule instead, glibc does not fall back, and no thread can start in the container; the session profile allows `clone3` so threads start under those releases too. seccomp cannot read `clone3`'s flags, so allowing it also lets a session create the namespaces Docker's default refuses on `clone`: a user namespace and a mount namespace inside it start under gVisor with this profile, as they do under a runsc that enforces no profile; a network namespace does not. They are gVisor's own namespaces, inside its userspace kernel. The profile is not passed under runc, where Docker's default already handles `clone3` and allowing it would hand those namespaces to the host kernel. runsc release-20261012.0 and later contain gVisor's change that honours a rule's `errnoRet` in an OCI profile.
+
+`scripts/update_session_seccomp_profile.py` writes the session profile from a pinned tag of [moby/profiles](https://github.com/moby/profiles), and keeps the upstream file as a test fixture; `tests/test_session_seccomp.py` checks that the shipped profile is that file with only the `clone3` rule changed.
+
 ## Resource Limits
 
 ### Memory Limits

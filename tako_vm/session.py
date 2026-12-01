@@ -38,6 +38,7 @@ import os
 import subprocess
 import time
 from dataclasses import dataclass
+from importlib.resources import files as _resource_files
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -45,7 +46,7 @@ import httpx
 
 from tako_vm.config import get_config
 from tako_vm.constants import DEFAULT_IMAGE, SANDBOX_GID, SANDBOX_UID
-from tako_vm.execution.docker import generate_container_name, kill_container
+from tako_vm.execution.docker import generate_container_name, is_native_linux, kill_container
 from tako_vm.execution.worker import resolve_runtime
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,15 @@ logger = logging.getLogger(__name__)
 DEFAULT_WORKSPACE_MOUNT = "/workspace"
 DEFAULT_SESSION_TIMEOUT = 60
 DEFAULT_SERVER_URL = os.environ.get("TAKO_SERVER_URL", "http://localhost:8000")
+
+
+def session_seccomp_profile_path() -> Path:
+    """The seccomp profile a session container runs under gVisor with.
+
+    It is Docker's default profile with ``clone3`` allowed; see
+    ``scripts/update_session_seccomp_profile.py``, which writes it.
+    """
+    return Path(str(_resource_files("tako_vm").joinpath("session_seccomp_profile.json")))
 
 
 @dataclass
@@ -102,6 +112,22 @@ def build_session_docker_command(
     # run under the host kernel (runc) regardless of strict mode.
     if runtime == "runsc":
         cmd.append(f"--runtime={runtime}")
+        # A runsc registered with --oci-seccomp enforces the container's
+        # seccomp profile, Docker's default unless one is given. Docker's
+        # default answers clone3 with ENOSYS so glibc falls back to clone;
+        # runsc before release-20261012.0 returns EPERM instead, glibc does not
+        # fall back, and no thread starts. This profile is Docker's default
+        # with clone3 allowed. seccomp cannot read clone3's flags, so it also
+        # lets a session create the namespaces Docker's default refuses on
+        # clone (a user namespace, for one), inside gVisor's kernel, as a
+        # runsc that enforces no profile does. It is passed only under runsc:
+        # under runc Docker's default handles clone3 correctly, and allowing it
+        # would hand those namespaces to the host kernel. enable_seccomp and
+        # seccomp_profile_path, which govern the job profile, do not apply
+        # here. Docker Desktop is skipped as the job path skips its own profile
+        # there.
+        if is_native_linux():
+            cmd.append(f"--security-opt=seccomp={session_seccomp_profile_path()}")
     if enable_cap_restrictions:
         cmd.append("--cap-drop=ALL")
     cmd.append("--network=bridge" if network_enabled else "--network=none")
