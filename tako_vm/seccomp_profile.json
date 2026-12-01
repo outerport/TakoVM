@@ -30,7 +30,7 @@
         "lchown", "umask", "statfs", "fstatfs", "readv", "writev",
         "pread64", "pwrite64", "preadv", "pwritev", "preadv2", "pwritev2",
         "openat", "mkdirat", "mknodat", "fchownat", "futimesat",
-        "newfstatat", "unlinkat", "renameat", "linkat", "symlinkat",
+        "newfstatat", "unlinkat", "renameat", "renameat2", "linkat", "symlinkat",
         "readlinkat", "fchmodat", "faccessat", "utimensat", "statx",
         "copy_file_range", "sync_file_range"
       ],
