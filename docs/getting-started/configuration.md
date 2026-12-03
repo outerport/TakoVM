@@ -163,7 +163,7 @@ export XDG_DATA_HOME=/custom/data/path  # Tako VM will use $XDG_DATA_HOME/tako_v
 | `TAKO_VM_API_RATE_LIMIT_ENABLED` | Enable API rate limiting | `true` |
 | `TAKO_VM_API_RATE_LIMIT_REQUESTS` | Requests allowed per rate-limit window | `120` |
 | `TAKO_VM_API_RATE_LIMIT_WINDOW_SECONDS` | Rate-limit window duration (seconds) | `60` |
-| `TAKO_VM_ENABLE_SECCOMP` | Enable seccomp syscall filtering | `true` |
+| `TAKO_VM_ENABLE_SECCOMP` | Run one-shot jobs with the job seccomp profile; off, a job gets the session profile under gVisor and Docker's default under runc | `true` |
 | `TAKO_VM_ENABLE_CAP_RESTRICTIONS` | Enable capability restrictions | `true` |
 | `XDG_DATA_HOME` | XDG base data directory | `~/.local/share` |
 
@@ -306,6 +306,6 @@ limactl shell tako-gvisor
 | `queue_wait_timeout` | Queue wait timeout (seconds) | `1.0` |
 | `container_runtime` | Container runtime (`runsc` or `runc`) | `runsc` |
 | `security_mode` | Security mode (`permissive` or `strict`) | `permissive` |
-| `enable_seccomp` | Enable seccomp syscall filtering | `true` |
+| `enable_seccomp` | Run one-shot jobs with the job seccomp profile; off, a job gets the session profile under gVisor and Docker's default under runc | `true` |
 | `enable_cap_restrictions` | Enable capability restrictions (`--cap-drop=ALL`) | `true` |
 | `enable_userns` | Enable user namespace isolation | `false` |
