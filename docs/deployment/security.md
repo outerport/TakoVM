@@ -117,11 +117,13 @@ Seccomp (Secure Computing Mode) restricts available syscalls.
 
 ### Enabled Syscalls
 
-The whitelist includes safe operations:
-- File I/O (read, write, open, close)
-- Memory (mmap, brk)
-- Process (exit, getpid)
-- Time (clock_gettime)
+The job profile allows every syscall that Docker's default seccomp profile allows
+with no argument or capability condition, except the ones
+`tests/test_job_seccomp.py` lists in `DENIED_ON_PURPOSE` with a reason, and
+refuses every syscall it does not list with `EPERM`. That test compares the
+profile with a pinned copy of Docker's default profile
+(`tests/fixtures/moby-seccomp-default.json`) and fails on any difference the list
+does not explain.
 
 ### Blocked Syscalls
 
