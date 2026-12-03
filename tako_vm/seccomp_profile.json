@@ -140,7 +140,7 @@
       "action": "SCMP_ACT_ALLOW"
     },
     {
-      "comment": "Allow prctl for thread naming etc",
+      "comment": "Allow prctl PR_SET_NAME",
       "names": [
         "prctl"
       ],
@@ -154,7 +154,7 @@
       ]
     },
     {
-      "comment": "Allow prctl PR_SET_NAME",
+      "comment": "Allow prctl PR_SET_PDEATHSIG",
       "names": [
         "prctl"
       ],
@@ -207,6 +207,46 @@
       "names": [
         "setuid", "setgid", "setgroups", "setresuid", "setresgid",
         "capset"
+      ],
+      "action": "SCMP_ACT_ALLOW"
+    },
+    {
+      "comment": "Allow calls that ordinary programs make and Docker's default profile allows (tests/test_job_seccomp.py says what refusing each one does)",
+      "names": [
+        "faccessat2",
+        "listxattr", "llistxattr", "flistxattr",
+        "getxattr", "lgetxattr", "fgetxattr",
+        "setxattr", "lsetxattr", "fsetxattr",
+        "removexattr", "lremovexattr", "fremovexattr",
+        "alarm", "getitimer", "setitimer",
+        "getpriority", "setpriority", "gettid",
+        "fallocate", "fadvise64", "sendfile",
+        "getcpu", "sync", "syncfs", "close_range"
+      ],
+      "action": "SCMP_ACT_ALLOW"
+    },
+    {
+      "comment": "Allow the rest of what Docker's default profile allows with no condition, except what tests/test_job_seccomp.py lists as denied on purpose",
+      "names": [
+        "adjtimex", "cachestat", "clock_adjtime", "epoll_ctl_old",
+        "epoll_wait_old", "fanotify_mark", "fchmodat2", "futex_requeue",
+        "futex_wait", "futex_waitv", "futex_wake", "get_thread_area",
+        "getxattrat", "io_cancel", "io_destroy", "io_getevents",
+        "io_pgetevents", "io_setup", "io_submit", "ioprio_get",
+        "ioprio_set", "landlock_add_rule", "landlock_create_ruleset",
+        "landlock_restrict_self", "listmount", "listxattrat",
+        "map_shadow_stack", "membarrier", "memfd_secret", "mknod",
+        "mlock2", "mq_getsetattr", "mq_notify", "mq_open",
+        "mq_timedreceive", "mq_timedsend", "mq_unlink", "mseal", "msgctl",
+        "msgget", "msgrcv", "msgsnd", "openat2", "pause", "pidfd_open",
+        "pidfd_send_signal", "pkey_alloc", "pkey_free", "pkey_mprotect",
+        "process_mrelease", "readahead", "remap_file_pages",
+        "removexattrat", "rseq", "rt_tgsigqueueinfo", "sched_getattr",
+        "sched_setattr", "seccomp", "semctl", "semget", "semop",
+        "semtimedop", "set_thread_area", "setfsgid", "setfsuid",
+        "setregid", "setreuid", "setrlimit", "setxattrat", "shmat",
+        "shmctl", "shmdt", "shmget", "statmount", "time", "uretprobe",
+        "utime", "utimes"
       ],
       "action": "SCMP_ACT_ALLOW"
     },
