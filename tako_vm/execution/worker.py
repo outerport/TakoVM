@@ -12,6 +12,7 @@ import tempfile
 import time
 import uuid
 from datetime import datetime, timezone
+from importlib.resources import files as _resource_files
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -199,6 +200,17 @@ def determine_timeout_phase(timing: Optional[ExecutionTiming], timed_out: bool) 
         return timing.phase_at_exit
 
     return None
+
+
+def session_seccomp_profile_path() -> Path:
+    """The seccomp profile a container runs under gVisor with when it gets no job profile.
+
+    It is Docker's default profile with ``clone3`` allowed; see
+    ``scripts/update_session_seccomp_profile.py``, which writes it. Under runsc
+    on native Linux, session containers get it, and so does a one-shot job when
+    ``enable_seccomp`` is off.
+    """
+    return Path(str(_resource_files("tako_vm").joinpath("session_seccomp_profile.json")))
 
 
 def resolve_runtime(config: TakoVMConfig) -> str:
@@ -942,14 +954,25 @@ class CodeExecutor:
             ]
         )
 
-        # Add seccomp profile if enabled and exists (native Linux only)
-        # Docker Desktop (macOS/Windows) has issues with custom seccomp profiles
-        # Some CI environments (GitHub Actions) may also have issues with custom seccomp
+        # Seccomp, on native Linux only (Docker Desktop has issues with custom
+        # profiles): the job profile when enable_seccomp is on and the file
+        # exists; with enable_seccomp off, the session profile under runsc and
+        # no option under runc. Some CI environments (GitHub Actions) may have
+        # issues with custom seccomp profiles.
         if self.config.enable_seccomp and self.config.seccomp_profile_path:
             if is_native_linux() and self.config.seccomp_profile_path.exists():
                 cmd.append(f"--security-opt=seccomp={self.config.seccomp_profile_path}")
             elif not is_native_linux():
                 logger.debug("Skipping custom seccomp profile on Docker Desktop")
+        elif self._runtime == "runsc" and is_native_linux():
+            # Without a profile of its own the container gets Docker's default,
+            # which a runsc registered with --oci-seccomp enforces. Docker's
+            # default answers clone3 with ENOSYS so glibc falls back to clone;
+            # runsc before release-20261012.0 returns EPERM instead, glibc does
+            # not fall back, and no thread starts. The session profile is
+            # Docker's default with clone3 allowed, as session containers get.
+            # Under runc nothing is passed and Docker's default applies.
+            cmd.append(f"--security-opt=seccomp={session_seccomp_profile_path()}")
 
         # Add environment variables from job type (with validation)
         for key, value in job_type.environment.items():

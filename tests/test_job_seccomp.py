@@ -16,10 +16,17 @@ until it is allowed or given a reason here.
 """
 
 import json
+import os
 from importlib.resources import files
 from pathlib import Path
 
 import pytest
+
+import tako_vm.execution.health as health_module
+import tako_vm.execution.worker as worker_module
+from tako_vm.config import TakoVMConfig
+from tako_vm.execution.health import DockerCircuitBreaker
+from tako_vm.execution.worker import session_seccomp_profile_path
 
 DOCKER_DEFAULT_PROFILE = Path(__file__).resolve().parent / "fixtures" / "moby-seccomp-default.json"
 
@@ -244,3 +251,69 @@ def test_denied_on_purpose_names_only_syscalls_the_profile_refuses():
     job profile does not, so the list holds no name that no longer needs a reason."""
     stale = DENIED_ON_PURPOSE.keys() - (_docker_default_unconditional() - _allowed_syscalls())
     assert not stale, f"DENIED_ON_PURPOSE names syscalls it need not: {sorted(stale)}"
+
+
+JOB_PROFILE = Path(str(files("tako_vm").joinpath("seccomp_profile.json")))
+
+
+@pytest.fixture
+def docker_run_seccomp(monkeypatch, tmp_path):
+    """Run one job through CodeExecutor with a ``docker`` on PATH that records
+    its arguments, and return the ``--security-opt=seccomp=`` options of its
+    ``docker run``."""
+    log = tmp_path / "docker-calls"
+    docker = tmp_path / "docker"
+    docker.write_text(f"#!/bin/sh\nprintf '%s\\037' \"$@\" >> '{log}'\necho >> '{log}'\n")
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    monkeypatch.setattr(health_module, "_circuit_breaker", DockerCircuitBreaker())
+    monkeypatch.setattr(worker_module, "_gvisor_available", True)
+
+    def run(runtime, enable_seccomp, native_linux=True, profile_path=JOB_PROFILE):
+        monkeypatch.setattr(worker_module, "is_native_linux", lambda: native_linux)
+        config = TakoVMConfig(
+            security_mode="permissive",
+            container_runtime=runtime,
+            enable_seccomp=enable_seccomp,
+            seccomp_profile_path=str(profile_path),
+        )
+        worker_module.CodeExecutor(config=config).execute_job({"code": "pass", "input_data": {}})
+        calls = [line.split("\x1f")[:-1] for line in log.read_text().splitlines()]
+        runs = [args for args in calls if args[:1] == ["run"]]
+        assert len(runs) == 1, f"expected one docker run, got {calls}"
+        return [arg for arg in runs[0] if arg.startswith("--security-opt=seccomp=")]
+
+    return run
+
+
+SESSION_PROFILE_OPTION = f"--security-opt=seccomp={session_seccomp_profile_path()}"
+JOB_PROFILE_OPTION = f"--security-opt=seccomp={JOB_PROFILE}"
+
+
+@pytest.mark.parametrize("runtime", ["runsc", "runc"])
+def test_a_job_with_seccomp_on_gets_the_job_profile(docker_run_seccomp, runtime):
+    assert docker_run_seccomp(runtime, enable_seccomp=True) == [JOB_PROFILE_OPTION]
+
+
+def test_a_job_under_runsc_with_seccomp_off_gets_the_session_profile(docker_run_seccomp):
+    """Docker's default profile, which the job would get otherwise, is one no
+    thread starts under on a runsc that answers its clone3 rule with EPERM."""
+    assert docker_run_seccomp("runsc", enable_seccomp=False) == [SESSION_PROFILE_OPTION]
+
+
+def test_a_job_with_seccomp_on_whose_job_profile_is_missing_gets_no_profile(
+    docker_run_seccomp, tmp_path
+):
+    """The session profile stands in only when enable_seccomp is off, never for
+    a job profile that was asked for and is not there."""
+    missing = tmp_path / "no-such-profile.json"
+    assert docker_run_seccomp("runsc", enable_seccomp=True, profile_path=missing) == []
+
+
+def test_a_job_under_runc_with_seccomp_off_gets_docker_default(docker_run_seccomp):
+    assert docker_run_seccomp("runc", enable_seccomp=False) == []
+
+
+@pytest.mark.parametrize("enable_seccomp", [True, False])
+def test_a_job_on_docker_desktop_gets_no_profile(docker_run_seccomp, enable_seccomp):
+    assert docker_run_seccomp("runsc", enable_seccomp=enable_seccomp, native_linux=False) == []

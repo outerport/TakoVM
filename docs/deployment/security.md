@@ -125,6 +125,12 @@ profile with a pinned copy of Docker's default profile
 (`tests/fixtures/moby-seccomp-default.json`) and fails on any difference the list
 does not explain.
 
+A job is given the job profile when `enable_seccomp` is on and
+`seccomp_profile_path` exists. With `enable_seccomp` off, under gVisor on native
+Linux, it runs with the session profile described under Session Containers below
+(Docker's default with `clone3` allowed), so that threads still start; under
+runc, and on Docker Desktop, it gets no option and Docker's default applies.
+
 ### Blocked Syscalls
 
 Dangerous syscalls are blocked:

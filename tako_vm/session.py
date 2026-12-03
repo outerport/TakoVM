@@ -38,7 +38,6 @@ import os
 import subprocess
 import time
 from dataclasses import dataclass
-from importlib.resources import files as _resource_files
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -47,22 +46,13 @@ import httpx
 from tako_vm.config import get_config
 from tako_vm.constants import DEFAULT_IMAGE, SANDBOX_GID, SANDBOX_UID
 from tako_vm.execution.docker import generate_container_name, is_native_linux, kill_container
-from tako_vm.execution.worker import resolve_runtime
+from tako_vm.execution.worker import resolve_runtime, session_seccomp_profile_path
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_WORKSPACE_MOUNT = "/workspace"
 DEFAULT_SESSION_TIMEOUT = 60
 DEFAULT_SERVER_URL = os.environ.get("TAKO_SERVER_URL", "http://localhost:8000")
-
-
-def session_seccomp_profile_path() -> Path:
-    """The seccomp profile a session container runs under gVisor with.
-
-    It is Docker's default profile with ``clone3`` allowed; see
-    ``scripts/update_session_seccomp_profile.py``, which writes it.
-    """
-    return Path(str(_resource_files("tako_vm").joinpath("session_seccomp_profile.json")))
 
 
 @dataclass
