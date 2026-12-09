@@ -92,6 +92,8 @@ print(response.json()["output"])
 # {'total': 150, 'count': 5, 'average': 30.0}
 ```
 
+`result.json` is read as UTF-8. A `result.json` that is not valid UTF-8 fails a job that otherwise succeeded: `success` is `false` and `error` starts with `result.json could not be decoded` (an async job's error has the type `encoding_error`). A `result.json` that is UTF-8 but not JSON leaves the job's status as it is, with `output` set to `null`.
+
 ## Multiple Output Files
 
 You can write multiple files to `/output/`:

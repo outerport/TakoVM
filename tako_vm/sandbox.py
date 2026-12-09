@@ -342,10 +342,16 @@ class Sandbox:
 
                 # Read output
                 output_data = None
+                output_error = None
                 output_file = output_dir / "result.json"
                 if output_file.exists():
                     try:
-                        output_data = json.loads(output_file.read_text())
+                        output_data = json.loads(output_file.read_bytes().decode("utf-8"))
+                    except UnicodeDecodeError:
+                        # The caller reads the output as data, so bytes that are not UTF-8 fail a run
+                        # that otherwise succeeded. A failed run keeps its own result.
+                        if proc.returncode == 0:
+                            output_error = "result.json could not be decoded: it is not valid UTF-8"
                     except json.JSONDecodeError:
                         pass
 
@@ -353,8 +359,9 @@ class Sandbox:
                     stdout=proc.stdout,
                     stderr=proc.stderr,
                     exit_code=proc.returncode,
-                    success=proc.returncode == 0,
+                    success=proc.returncode == 0 and output_error is None,
                     output=output_data,
+                    error=output_error,
                     duration_ms=duration_ms,
                 )
 

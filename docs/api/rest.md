@@ -880,7 +880,7 @@ When a job fails during execution, the `error` field in the response contains de
 | `assertion_error` | AssertionError |
 | `division_error` | ZeroDivisionError |
 | `overflow_error` | OverflowError |
-| `encoding_error` | UnicodeError |
+| `encoding_error` | UnicodeError, or `/output/result.json` is not valid UTF-8 |
 | `json_error` | JSONDecodeError |
 
 #### Other Errors
