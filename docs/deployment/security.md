@@ -233,8 +233,12 @@ subprocess.run(..., timeout=timeout)
 |--------|-------|---------------|
 | stdout | 64KB | `max_stdout_bytes` |
 | stderr | 64KB | `max_stderr_bytes` |
-| Single artifact | 10MB | `max_artifact_bytes` |
+| Single artifact, and `result.json` | 10MB | `max_artifact_bytes` |
 | Total artifacts | 50MB | `max_total_artifacts_bytes` |
+
+The host reads an entry in a job's output directory only when it is a regular file directly in that
+directory. It opens each entry without following a symbolic link and refuses anything that is not a
+regular file, so a job cannot make the host read a file outside its output directory or block on a FIFO.
 
 ### Dockerfile Build Validation
 

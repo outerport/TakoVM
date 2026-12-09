@@ -882,6 +882,7 @@ When a job fails during execution, the `error` field in the response contains de
 | `overflow_error` | OverflowError |
 | `encoding_error` | UnicodeError, or `/output/result.json` is not valid UTF-8 |
 | `json_error` | JSONDecodeError |
+| `output_error` | `/output/result.json` is not a regular file, the host may not open it, or it is larger than `max_artifact_bytes` |
 
 #### Other Errors
 

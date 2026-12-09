@@ -64,6 +64,7 @@ Tako VM automatically classifies errors into specific types for easier handling:
 | `division_error` | ZeroDivisionError | Division by zero |
 | `encoding_error` | UnicodeError | Encoding/decoding failure, or `/output/result.json` is not valid UTF-8 |
 | `json_error` | JSONDecodeError | Invalid JSON |
+| `output_error` | - | `/output/result.json` is not a regular file, the host may not open it, or it is larger than `max_artifact_bytes` |
 
 ### System Errors
 

@@ -94,6 +94,8 @@ print(response.json()["output"])
 
 `result.json` is read as UTF-8. A `result.json` that is not valid UTF-8 fails a job that otherwise succeeded: `success` is `false` and `error` starts with `result.json could not be decoded` (an async job's error has the type `encoding_error`). A `result.json` that is UTF-8 but not JSON leaves the job's status as it is, with `output` set to `null`.
 
+`result.json` is read only when it is a regular file of at most `max_artifact_bytes` bytes (10 MB by default; a library-mode `Sandbox` run always uses 10 MB). A `result.json` that is a symbolic link, a FIFO or anything else that is not a regular file, that the host process may not open (for example mode `000`, when the host does not run as root), or that is larger, fails a job that otherwise succeeded: `success` is `false`, `output` is `null`, and `error` is `result.json is not a regular file`, `result.json is not readable` or `result.json is larger than <limit> bytes` (an async job's error has the type `output_error`). A job that failed for another reason keeps its own error.
+
 ## Multiple Output Files
 
 You can write multiple files to `/output/`:
@@ -121,6 +123,8 @@ with open("/output/data.csv", "w") as f:
 
 !!! note
     Only `result.json` is automatically parsed. Other files are recorded as artifacts.
+    Only regular files directly in `/output/` are recorded: a symbolic link, a FIFO, a directory,
+    a file the host process may not open, or a file larger than `max_artifact_bytes` is skipped.
 
 ## Setting Timeout
 
