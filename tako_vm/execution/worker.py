@@ -1019,7 +1019,6 @@ class CodeExecutor:
                 f"--pids-limit={limits.pids_limit}",
                 # Configurable ulimits
                 f"--ulimit=nofile={limits.nofile_soft}:{limits.nofile_hard}",
-                f"--ulimit=nproc={limits.nproc_soft}:{limits.nproc_hard}",
                 f"--ulimit=fsize={limits.fsize}",
                 # Mounts
                 f"--mount=type=bind,source={code_dir.absolute()},target=/code,readonly",
@@ -1029,6 +1028,16 @@ class CodeExecutor:
                 f"--tmpfs=/tmp:rw,{'exec' if has_runtime_deps else 'noexec'},nosuid,size={'300m' if has_runtime_deps else limits.tmpfs_size}",
             ]
         )
+
+        # The nproc ulimit, under runsc only. runsc's kernel counts RLIMIT_NPROC
+        # over the sandbox's own tasks, and --pids-limit does not stop the
+        # job's threads, so nproc is a runsc job's bound.
+        # Under runc the kernel counts it over every task the job's uid (1000)
+        # owns on the host, in or out of a container: a host whose uid 1000
+        # holds nproc_hard tasks refuses the job's first exec. A runc job's
+        # bound is --pids-limit, which counts the container's tasks alone.
+        if self._runtime == "runsc":
+            cmd.append(f"--ulimit=nproc={limits.nproc_soft}:{limits.nproc_hard}")
 
         # Seccomp, under runsc on native Linux only: the job profile when
         # enable_seccomp is on and the file exists; with enable_seccomp off, the
