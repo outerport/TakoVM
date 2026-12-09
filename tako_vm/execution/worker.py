@@ -4,8 +4,10 @@ Core worker module for executing code in isolated Docker containers.
 Provides both legacy dict-based results and new ExecutionRecord-based results.
 """
 
+import hashlib
 import json
 import logging
+import os
 import shutil
 import subprocess
 import tempfile
@@ -14,7 +16,7 @@ import uuid
 from datetime import datetime, timezone
 from importlib.resources import files as _resource_files
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, BinaryIO, Dict, List, Optional, Tuple
 
 from tako_vm.config import TakoVMConfig, get_config
 from tako_vm.constants import MAX_REQUIREMENTS, UV_CACHE_VOLUME, WORKSPACE_DIR
@@ -33,10 +35,13 @@ from tako_vm.models import (
     sha256_json,
 )
 from tako_vm.security import (
+    OutputFileRefusedError,
     cap_output,
     classify_error,
-    compute_file_hash,
     is_safe_filename,
+    open_output_dir,
+    open_output_entry,
+    read_output_file,
     sanitize_error,
     validate_docker_image,
     validate_env_key,
@@ -45,6 +50,10 @@ from tako_vm.security import (
 )
 
 logger = logging.getLogger(__name__)
+
+# The phase file holds a few key=value lines written by entrypoint.sh.
+PHASE_FILE_MAX_BYTES = 4096
+COPY_CHUNK_BYTES = 65536
 
 # Cache for runtime availability check
 _gvisor_available: Optional[bool] = None
@@ -131,14 +140,19 @@ def parse_phase_file(output_dir: Path) -> Optional[ExecutionTiming]:
         output_dir: Path to output directory containing .tako_phase file
 
     Returns:
-        ExecutionTiming with parsed timing info, or None if file not found
+        ExecutionTiming with parsed timing info, or None if there is no .tako_phase or it is not a
+        regular file of at most PHASE_FILE_MAX_BYTES bytes
     """
-    phase_file = output_dir / ".tako_phase"
-    if not phase_file.exists():
+    try:
+        content_bytes = read_output_file(output_dir, ".tako_phase", PHASE_FILE_MAX_BYTES)
+    except OutputFileRefusedError as e:
+        logger.warning("Phase file not read: %s", e)
+        return None
+    if content_bytes is None:
         return None
 
     try:
-        content = phase_file.read_text(encoding="utf-8")
+        content = content_bytes.decode("utf-8")
         data = {}
         for line in content.strip().split("\n"):
             if "=" in line:
@@ -168,6 +182,25 @@ def parse_phase_file(output_dir: Path) -> Optional[ExecutionTiming]:
     except Exception as e:
         logger.warning(f"Failed to parse phase file: {e}")
         return None
+
+
+def copy_open_file(src: BinaryIO, dest_path: Path, max_bytes: int) -> Tuple[str, int]:
+    """Write at most ``max_bytes`` bytes from ``src`` to ``dest_path``, replacing what it held.
+
+    Returns:
+        The SHA-256 hex digest of the bytes copied, and how many there were.
+    """
+    sha256 = hashlib.sha256()
+    copied = 0
+    with open(dest_path, "wb") as dest:
+        while copied < max_bytes:
+            chunk = src.read(min(COPY_CHUNK_BYTES, max_bytes - copied))
+            if not chunk:
+                break
+            sha256.update(chunk)
+            dest.write(chunk)
+            copied += len(chunk)
+    return sha256.hexdigest(), copied
 
 
 def determine_timeout_phase(timing: Optional[ExecutionTiming], timed_out: bool) -> Optional[str]:
@@ -402,10 +435,20 @@ class CodeExecutor:
             result["job_type"] = job_type.name
 
             # Read output
-            output_file = output_dir / "result.json"
-            if output_file.exists():
+            try:
+                result_bytes = read_output_file(
+                    output_dir, "result.json", self.config.max_artifact_bytes
+                )
+            except OutputFileRefusedError as e:
+                # A failed job keeps its own error.
+                result_bytes = None
+                result["output"] = None
+                if result.get("success"):
+                    result["success"] = False
+                    result["error"] = str(e)
+            if result_bytes is not None:
                 try:
-                    output_data = json.loads(output_file.read_bytes().decode("utf-8"))
+                    output_data = json.loads(result_bytes.decode("utf-8"))
                     result["output"] = output_data
                 except UnicodeDecodeError:
                     # The caller reads the output as data, so bytes that are not UTF-8 fail a job that
@@ -597,15 +640,25 @@ class CodeExecutor:
             record.artifacts = self._collect_artifacts(output_dir, job_id)
 
             # Read main JSON result (if present)
-            output_file = output_dir / "result.json"
-            result_json_error: Optional[str] = None
-            if output_file.exists():
+            result_json_error: Optional[ExecutionError] = None
+            try:
+                result_bytes = read_output_file(
+                    output_dir, "result.json", self.config.max_artifact_bytes
+                )
+            except OutputFileRefusedError as e:
+                # A failed job keeps its own error.
+                result_bytes = None
+                result_json_error = ExecutionError(type="output_error", message=str(e))
+            if result_bytes is not None:
                 try:
-                    record.result_json = json.loads(output_file.read_bytes().decode("utf-8"))
+                    record.result_json = json.loads(result_bytes.decode("utf-8"))
                 except UnicodeDecodeError:
                     # The caller reads the output as data, so bytes that are not UTF-8 fail a job that
                     # otherwise succeeded. A failed job keeps its own error.
-                    result_json_error = "result.json could not be decoded: it is not valid UTF-8"
+                    result_json_error = ExecutionError(
+                        type="encoding_error",
+                        message="result.json could not be decoded: it is not valid UTF-8",
+                    )
                 except json.JSONDecodeError:
                     pass
 
@@ -655,7 +708,7 @@ class CodeExecutor:
                 )
             elif result.get("success") and result_json_error is not None:
                 record.status = "failed"
-                record.error = ExecutionError(type="encoding_error", message=result_json_error)
+                record.error = result_json_error
             elif result.get("success"):
                 record.status = "succeeded"
             else:
@@ -707,46 +760,54 @@ class CodeExecutor:
         artifacts_dir = self.config.data_dir / "runs" / job_id / "artifacts"
         artifacts_dir.mkdir(parents=True, exist_ok=True)
 
-        for path in output_dir.iterdir():
-            if not path.is_file():
-                continue
+        dir_fd = open_output_dir(output_dir)
+        try:
+            for name in os.listdir(dir_fd):
+                # Validate filename is safe (no path traversal, no hidden files)
+                if not is_safe_filename(name):
+                    logger.warning("Artifact %s has unsafe filename, skipping", name)
+                    continue
 
-            # Validate filename is safe (no path traversal, no hidden files)
-            if not is_safe_filename(path.name):
-                logger.warning("Artifact %s has unsafe filename, skipping", path.name)
-                continue
+                # The size check, the hash and the copy all read this one descriptor, so they see the
+                # same regular file; a link or FIFO the job left is skipped, never followed or read.
+                try:
+                    fd = open_output_entry(dir_fd, name)
+                except OutputFileRefusedError as e:
+                    logger.warning("Artifact skipped: %s", e)
+                    continue
+                with os.fdopen(fd, "rb") as src:
+                    size = os.fstat(src.fileno()).st_size
 
-            size = path.stat().st_size
+                    # Check individual file size limit
+                    if size > self.config.max_artifact_bytes:
+                        logger.warning("Artifact %s exceeds size limit, skipping", name)
+                        continue
 
-            # Check individual file size limit
-            if size > self.config.max_artifact_bytes:
-                logger.warning("Artifact %s exceeds size limit, skipping", path.name)
-                continue
+                    # Check total size limit
+                    if total_size + size > self.config.max_total_artifacts_bytes:
+                        logger.warning("Total artifact size limit reached, stopping collection")
+                        break
 
-            # Check total size limit
-            if total_size + size > self.config.max_total_artifacts_bytes:
-                logger.warning("Total artifact size limit reached, stopping collection")
-                break
+                    try:
+                        storage_key = f"runs/{job_id}/artifacts/{name}"
 
-            try:
-                file_hash = compute_file_hash(path)
-                storage_key = f"runs/{job_id}/artifacts/{path.name}"
+                        # Copy file to permanent storage, reading no more than the size checked above
+                        dest_path = self.config.data_dir / storage_key
+                        file_hash, copied = copy_open_file(src, dest_path, size)
 
-                # Copy file to permanent storage
-                dest_path = self.config.data_dir / storage_key
-                shutil.copy2(path, dest_path)
-
-                artifacts.append(
-                    Artifact(
-                        name=path.name,
-                        size_bytes=size,
-                        sha256=file_hash,
-                        storage_key=storage_key,
-                    )
-                )
-                total_size += size
-            except Exception as e:
-                logger.warning("Failed to process artifact %s: %s", path.name, e)
+                        artifacts.append(
+                            Artifact(
+                                name=name,
+                                size_bytes=copied,
+                                sha256=file_hash,
+                                storage_key=storage_key,
+                            )
+                        )
+                        total_size += copied
+                    except Exception as e:
+                        logger.warning("Failed to process artifact %s: %s", name, e)
+        finally:
+            os.close(dir_fd)
 
         return artifacts
 

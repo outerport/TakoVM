@@ -25,6 +25,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from tako_vm.constants import DEFAULT_IMAGE, UV_CACHE_VOLUME, WORKSPACE_DIR
 from tako_vm.execution.docker import generate_container_name, kill_container
+from tako_vm.security import DEFAULT_MAX_ARTIFACT_BYTES, OutputFileRefusedError, read_output_file
 
 logger = logging.getLogger(__name__)
 
@@ -343,10 +344,18 @@ class Sandbox:
                 # Read output
                 output_data = None
                 output_error = None
-                output_file = output_dir / "result.json"
-                if output_file.exists():
+                try:
+                    result_bytes = read_output_file(
+                        output_dir, "result.json", DEFAULT_MAX_ARTIFACT_BYTES
+                    )
+                except OutputFileRefusedError as e:
+                    # A failed run keeps its own result.
+                    result_bytes = None
+                    if proc.returncode == 0:
+                        output_error = str(e)
+                if result_bytes is not None:
                     try:
-                        output_data = json.loads(output_file.read_bytes().decode("utf-8"))
+                        output_data = json.loads(result_bytes.decode("utf-8"))
                     except UnicodeDecodeError:
                         # The caller reads the output as data, so bytes that are not UTF-8 fail a run
                         # that otherwise succeeded. A failed run keeps its own result.

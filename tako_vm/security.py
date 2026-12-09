@@ -4,11 +4,14 @@ Security utilities for Tako VM.
 Provides output capping, error sanitization, and artifact validation.
 """
 
+import errno
 import hashlib
 import logging
+import os
 import re
+import stat
 from pathlib import Path
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 
 from .models import ErrorType
 
@@ -38,6 +41,74 @@ DEFAULT_MAX_STDOUT_BYTES = 65536  # 64KB
 DEFAULT_MAX_STDERR_BYTES = 65536  # 64KB
 DEFAULT_MAX_ARTIFACT_BYTES = 10_485_760  # 10MB
 DEFAULT_MAX_TOTAL_ARTIFACTS_BYTES = 52_428_800  # 50MB
+
+
+# Flags for opening an entry in a job's output directory. O_NOFOLLOW refuses a symbolic link as the
+# entry itself, and O_NONBLOCK makes opening a FIFO return at once instead of waiting for a writer.
+OUTPUT_ENTRY_OPEN_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
+OUTPUT_DIR_OPEN_FLAGS = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
+
+
+class OutputFileRefusedError(Exception):
+    """An entry in a job's output directory that the host does not read: not a regular file, or too large.
+
+    The message names the entry and the reason and nothing read from it, so it can be returned to the caller.
+    """
+
+
+def open_output_dir(output_dir: Path) -> int:
+    """Open a job's output directory itself, never through a symbolic link, and return its descriptor."""
+    return os.open(output_dir, OUTPUT_DIR_OPEN_FLAGS)
+
+
+def open_output_entry(dir_fd: int, name: str) -> int:
+    """Open the entry ``name`` directly inside the directory ``dir_fd`` for reading, and return its descriptor.
+
+    The job that wrote the directory chooses what each entry is, so only a regular file is opened: a symbolic
+    link is never followed (it could name any file the host can read) and a FIFO is never read (a read of it
+    blocks until something writes). ``name`` is looked up relative to ``dir_fd``, so no link in the path to the
+    directory is followed either.
+
+    Raises:
+        FileNotFoundError: no entry has that name.
+        OutputFileRefusedError: the entry is not a regular file, or the host may not read it.
+    """
+    try:
+        fd = os.open(name, OUTPUT_ENTRY_OPEN_FLAGS, dir_fd=dir_fd)
+    except OSError as e:
+        # ELOOP: the entry is a symbolic link. ENXIO: the entry is a socket.
+        if e.errno in (errno.ELOOP, errno.ENXIO):
+            raise OutputFileRefusedError(f"{name} is not a regular file") from None
+        # EACCES: the job left the entry with a mode that denies the host process.
+        if e.errno == errno.EACCES:
+            raise OutputFileRefusedError(f"{name} is not readable") from None
+        raise
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise OutputFileRefusedError(f"{name} is not a regular file")
+    return fd
+
+
+def read_output_file(output_dir: Path, name: str, max_bytes: int) -> Optional[bytes]:
+    """Return the bytes of the regular file ``name`` directly inside ``output_dir``, or None if there is none.
+
+    Raises:
+        OutputFileRefusedError: the entry is refused by ``open_output_entry``, or holds more than
+            ``max_bytes`` bytes. At most ``max_bytes + 1`` bytes are read.
+    """
+    dir_fd = open_output_dir(output_dir)
+    try:
+        try:
+            fd = open_output_entry(dir_fd, name)
+        except FileNotFoundError:
+            return None
+    finally:
+        os.close(dir_fd)
+    with os.fdopen(fd, "rb") as f:
+        data = f.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise OutputFileRefusedError(f"{name} is larger than {max_bytes} bytes")
+    return data
 
 
 def sanitize_error(error: str) -> str:

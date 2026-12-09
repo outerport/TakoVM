@@ -188,6 +188,7 @@ ErrorType = Literal[
     "overflow_error",  # OverflowError
     "encoding_error",  # UnicodeError
     "json_error",  # JSONDecodeError
+    "output_error",  # /output/result.json is not a regular file, not readable, or over the size limit
     # Dependency errors
     "dependency_error",  # Package installation failure (uv/pip)
     # Network errors
