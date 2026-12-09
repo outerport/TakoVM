@@ -15,13 +15,15 @@ logger = logging.getLogger(__name__)
 
 def is_native_linux() -> bool:
     """
-    Check if running on native Linux (not Docker Desktop).
+    Check whether this process runs on Linux.
 
-    Docker Desktop (macOS/Windows) runs containers in a VM and has issues
-    with custom seccomp profiles. Native Linux Docker works fine.
+    It reads ``platform.system()`` of the process that runs ``docker``. A
+    TakoVM started on macOS or Windows, where Docker is Docker Desktop, reads
+    False; a TakoVM that itself runs in a Linux container reads True on any
+    host, Docker Desktop included.
 
     Returns:
-        True if running on native Linux, False if Docker Desktop (macOS/Windows)
+        True if this process runs on Linux, False otherwise
     """
     return platform.system() == "Linux"
 

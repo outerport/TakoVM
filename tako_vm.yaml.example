@@ -58,7 +58,7 @@ max_code_bytes: 102400     # 100KB (1KB-10MB)
 # =============================================================================
 
 docker_image: "code-executor:latest"
-enable_seccomp: true   # Use seccomp profile for syscall filtering
+enable_seccomp: true   # Run jobs under gVisor with the job seccomp profile
 enable_userns: false   # Run as non-root user (disable if using gosu)
 
 # Container runtime: 'runsc' (gVisor) for strong isolation, 'runc' for standard Docker

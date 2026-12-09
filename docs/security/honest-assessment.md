@@ -43,7 +43,7 @@
 ### ✅ Dangerous Syscalls (GOOD with seccomp)
 ```json
 // Blocks: ptrace, process_vm_readv, kernel module loading
-// Status: Enabled by default (enable_seccomp: true)
+// Status: Enabled by default (enable_seccomp: true), under gVisor only
 ```
 
 **Why it matters:** Prevents container introspection and privilege escalation attempts.

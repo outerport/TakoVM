@@ -12,7 +12,7 @@ These protections are active in the current release:
 
 ### Seccomp Profile
 
-A seccomp profile (`tako_vm/seccomp_profile.json`) restricts dangerous syscalls like `ptrace`, `process_vm_readv`, and `process_vm_writev`. Enable it in your config:
+A seccomp profile (`tako_vm/seccomp_profile.json`) restricts dangerous syscalls like `ptrace`, `process_vm_readv`, and `process_vm_writev`. A job runs under it only under gVisor (`runsc`); under runc it runs with Docker's default profile. Enable it in your config:
 
 ```yaml
 enable_seccomp: true

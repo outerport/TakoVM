@@ -24,9 +24,11 @@ import pytest
 
 import tako_vm.execution.health as health_module
 import tako_vm.execution.worker as worker_module
-from tako_vm.config import TakoVMConfig
+from tako_vm.config import ContainerLimits, TakoVMConfig
 from tako_vm.execution.health import DockerCircuitBreaker
 from tako_vm.execution.worker import session_seccomp_profile_path
+
+from .conftest import requires_docker, requires_executor_image
 
 DOCKER_DEFAULT_PROFILE = Path(__file__).resolve().parent / "fixtures" / "moby-seccomp-default.json"
 
@@ -290,9 +292,14 @@ SESSION_PROFILE_OPTION = f"--security-opt=seccomp={session_seccomp_profile_path(
 JOB_PROFILE_OPTION = f"--security-opt=seccomp={JOB_PROFILE}"
 
 
-@pytest.mark.parametrize("runtime", ["runsc", "runc"])
-def test_a_job_with_seccomp_on_gets_the_job_profile(docker_run_seccomp, runtime):
-    assert docker_run_seccomp(runtime, enable_seccomp=True) == [JOB_PROFILE_OPTION]
+def test_a_job_under_runsc_with_seccomp_on_gets_the_job_profile(docker_run_seccomp):
+    assert docker_run_seccomp("runsc", enable_seccomp=True) == [JOB_PROFILE_OPTION]
+
+
+def test_a_job_under_runc_with_seccomp_on_gets_docker_default(docker_run_seccomp):
+    """runc loads the filter before it drops the capability bounding set, and
+    the job profile refuses the prctl that does so: under it no container starts."""
+    assert docker_run_seccomp("runc", enable_seccomp=True) == []
 
 
 def test_a_job_under_runsc_with_seccomp_off_gets_the_session_profile(docker_run_seccomp):
@@ -317,3 +324,28 @@ def test_a_job_under_runc_with_seccomp_off_gets_docker_default(docker_run_seccom
 @pytest.mark.parametrize("enable_seccomp", [True, False])
 def test_a_job_on_docker_desktop_gets_no_profile(docker_run_seccomp, enable_seccomp):
     assert docker_run_seccomp("runsc", enable_seccomp=enable_seccomp, native_linux=False) == []
+
+
+@requires_docker
+@requires_executor_image
+def test_a_job_under_runc_with_seccomp_on_runs():
+    """GUARD: fails when a job under runc is given the job profile, which runc
+    cannot start a container under (``docker run`` exits 125, "unable to apply
+    bounding set")."""
+    config = TakoVMConfig(
+        security_mode="permissive",
+        container_runtime="runc",
+        enable_seccomp=True,
+        # As test.yml runs every Docker test; runc fails the same way with
+        # capability restrictions on, since it drops the bounding set either way.
+        enable_cap_restrictions=False,
+        # Under runc nproc counts every process of the host's uid 1000, which a
+        # desktop host can hold more of than the default 50; the job would then
+        # fail to exec for a reason that is not the one under test.
+        container_limits=ContainerLimits(nproc_soft=8192, nproc_hard=8192),
+    )
+    result = worker_module.CodeExecutor(config=config).execute_job(
+        {"code": "print('job ran')", "input_data": {}}
+    )
+    assert result["success"], result
+    assert "job ran" in result["stdout"], result
