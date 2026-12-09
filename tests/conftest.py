@@ -14,6 +14,10 @@ import psycopg
 import pytest
 from psycopg import sql
 
+import tako_vm.execution.health as health_module
+import tako_vm.execution.worker as worker_module
+from tako_vm.execution.health import DockerCircuitBreaker
+
 # Suppress urllib3 LibreSSL warning on macOS (harmless)
 warnings.filterwarnings("ignore", category=DeprecationWarning, module="urllib3")
 try:
@@ -161,6 +165,29 @@ def pytest_collection_modifyitems(config, items):
         if item.get_closest_marker("requires_gvisor"):
             if not GVISOR_AVAILABLE:
                 item.add_marker(pytest.mark.skip(reason="gVisor runtime not available"))
+
+
+@pytest.fixture
+def docker_run_args(monkeypatch, tmp_path):
+    """Run one job through CodeExecutor with a ``docker`` on PATH that records
+    its arguments, and return the arguments of its ``docker run``."""
+    log = tmp_path / "docker-calls"
+    docker = tmp_path / "docker"
+    docker.write_text(f"#!/bin/sh\nprintf '%s\\037' \"$@\" >> '{log}'\necho >> '{log}'\n")
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    monkeypatch.setattr(health_module, "_circuit_breaker", DockerCircuitBreaker())
+    monkeypatch.setattr(worker_module, "_gvisor_available", True)
+
+    def run(config, native_linux=True):
+        monkeypatch.setattr(worker_module, "is_native_linux", lambda: native_linux)
+        worker_module.CodeExecutor(config=config).execute_job({"code": "pass", "input_data": {}})
+        calls = [line.split("\x1f")[:-1] for line in log.read_text().splitlines()]
+        runs = [args for args in calls if args[:1] == ["run"]]
+        assert len(runs) == 1, f"expected one docker run, got {calls}"
+        return runs[0]
+
+    return run
 
 
 @pytest.fixture(scope="session")

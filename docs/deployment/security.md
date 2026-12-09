@@ -195,8 +195,11 @@ Prevents CPU starvation of other processes.
 ### Process Limits
 
 ```bash
-docker run --pids-limit=100 ...
+docker run --pids-limit=100 ...                                    # runc
+docker run --runtime=runsc --pids-limit=100 --ulimit=nproc=50:50 ...  # runsc
 ```
+
+Under runc, `--pids-limit` caps the container's tasks. A job gets no `nproc` ulimit there, because the host kernel would count it over every task of the host's uid 1000. Under runsc, `--pids-limit` does not stop a job's threads, and `nproc` caps the job's processes and threads, counted by the sandbox kernel over the sandbox's own tasks.
 
 Prevents fork bombs.
 

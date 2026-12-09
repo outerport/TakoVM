@@ -46,10 +46,10 @@ class ContainerLimits(BaseModel):
     nofile_hard: int = Field(default=256, ge=64, le=65536)
 
     # Process limits.
-    # nproc is enforced per-UID system-wide, so the container's sandbox user
-    # (uid 1000) shares its budget with the host's uid-1000 user. Dev hosts
-    # often have >1000 threads under uid 1000 (browser, IDE, shells), which
-    # makes the historical 1000 cap unreachable in practice.
+    # nproc (RLIMIT_NPROC) applies to a job under runsc only, whose kernel
+    # counts the sandbox's own tasks, threads included. Under runc the host
+    # kernel would count every task the host's uid 1000 owns, so a runc job
+    # gets no nproc ulimit and pids_limit is its bound.
     nproc_soft: int = Field(default=50, ge=10, le=8192)
     nproc_hard: int = Field(default=50, ge=10, le=8192)
 
@@ -59,7 +59,8 @@ class ContainerLimits(BaseModel):
     # tmpfs size for /tmp (e.g., "100m", "256m", "1g")
     tmpfs_size: str = Field(default="100m")
 
-    # PIDs limit
+    # PIDs limit: a cgroup limit on the container's tasks, a runc job's bound.
+    # Under runsc it does not stop the job's threads.
     pids_limit: int = Field(default=100, ge=10, le=1000)
 
     @field_validator("tmpfs_size")

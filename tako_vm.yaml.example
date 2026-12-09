@@ -75,11 +75,11 @@ security_mode: permissive
 # =============================================================================
 
 container_limits:
-  pids_limit: 100       # Max processes (10-1000)
+  pids_limit: 100       # Max tasks in the container, a job's bound under runc (10-1000)
   nofile_soft: 256      # File descriptors soft limit (64-65536)
   nofile_hard: 256      # File descriptors hard limit (64-65536)
-  nproc_soft: 50        # Process limit soft (10-1000)
-  nproc_hard: 50        # Process limit hard (10-1000)
+  nproc_soft: 50        # Processes and threads, soft, under runsc only (10-8192)
+  nproc_hard: 50        # Processes and threads, hard, under runsc only (10-8192)
   fsize: 104857600      # Max file size: 100MB (1MB-1GB)
   tmpfs_size: "100m"    # /tmp size (10m-2g)
 

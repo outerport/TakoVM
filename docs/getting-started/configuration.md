@@ -189,11 +189,13 @@ When you define a job type, Tako VM builds a Docker image with the specified pac
 
 | Limit | Description | Default | Range |
 |-------|-------------|---------|-------|
-| `pids_limit` | Max processes | 100 | 10-1000 |
+| `pids_limit` | Max tasks in the container; a job's bound under runc | 100 | 10-1000 |
 | `nofile_soft/hard` | File descriptors | 256 | 64-65536 |
-| `nproc_soft/hard` | Process count | 50 | 10-1000 |
+| `nproc_soft/hard` | Max processes and threads of the job's user; under runsc only | 50 | 10-8192 |
 | `fsize` | Max file size | 100MB | 1MB-1GB |
 | `tmpfs_size` | /tmp size | 100m | 10m-2g |
+
+A job runs as uid 1000. Under runc the host kernel would count `nproc` over every task the host's uid 1000 owns, inside or outside any container, so a runc job gets no `nproc` ulimit and `pids_limit` bounds it. Under runsc the sandbox kernel counts `nproc` over the sandbox's own tasks, and `pids_limit` does not stop the job's threads, so `nproc` bounds a runsc job.
 
 ## Validating Configuration
 
