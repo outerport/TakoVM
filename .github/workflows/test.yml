@@ -71,7 +71,6 @@ jobs:
         env:
           TAKO_VM_SECURITY_MODE: permissive
           TAKO_VM_ENABLE_CAP_RESTRICTIONS: "false"  # GitHub Actions Docker can't modify capability bounding sets
-          TAKO_VM_ENABLE_SECCOMP: "false"  # Custom seccomp profiles block container init in GitHub Actions
           TAKO_VM_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/tako_vm_test
         run: |
           pytest tests/ -v --timeout=120 \

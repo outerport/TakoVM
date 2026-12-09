@@ -4,7 +4,7 @@
 
 ✅ **Already Fixed:**
 - Seccomp enabled by default (`enable_seccomp: bool = Field(default=True)`)
-- Seccomp profile blocks `ptrace`, `process_vm_readv`, `process_vm_writev`
+- Seccomp profile blocks `ptrace`, `process_vm_readv`, `process_vm_writev` (under gVisor; under runc Docker's default applies)
 - API-level path traversal protection (strong)
 
 ⚠️ **Partially Fixable:**

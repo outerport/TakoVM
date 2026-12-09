@@ -18,7 +18,7 @@
 - Capability dropping (`--cap-drop=ALL`)
 - No privilege escalation (`--security-opt=no-new-privileges`)
 
-**Seccomp Filtering:** (Enabled by default)
+**Seccomp Filtering:** (Enabled by default; under gVisor only, see [Seccomp Filtering](../deployment/security.md#seccomp-filtering))
 - Blocks dangerous syscalls: `ptrace`, `process_vm_readv/writev`, module loading
 - Prevents most privilege escalation attempts
 - Profile: [tako_vm/seccomp_profile.json](../../tako_vm/seccomp_profile.json)

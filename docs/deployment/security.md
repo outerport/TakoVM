@@ -125,15 +125,23 @@ profile with a pinned copy of Docker's default profile
 (`tests/fixtures/moby-seccomp-default.json`) and fails on any difference the list
 does not explain.
 
-A job is given the job profile when `enable_seccomp` is on and
-`seccomp_profile_path` exists. With `enable_seccomp` off, under gVisor on native
-Linux, it runs with the session profile described under Session Containers below
-(Docker's default with `clone3` allowed), so that threads still start; under
-runc, and on Docker Desktop, it gets no option and Docker's default applies.
+Under gVisor (`runsc`) on native Linux, a job is given the job profile when
+`enable_seccomp` is on and `seccomp_profile_path` exists. With `enable_seccomp`
+off it runs with the session profile described under Session Containers below
+(Docker's default with `clone3` allowed), so that threads still start.
+
+Under runc, and on Docker Desktop, a job gets no seccomp option whatever
+`enable_seccomp` says, and Docker's default applies. runc loads a container's
+filter before it drops the capability bounding set, and the job profile refuses
+the `prctl` call that does so, so no container would start under it. "Native
+Linux" is `platform.system()` of the process that runs `docker`: a TakoVM that
+itself runs in a Linux container counts as native Linux on any host.
 
 ### Blocked Syscalls
 
-Dangerous syscalls are blocked:
+Under gVisor, the job profile blocks dangerous syscalls (under runc, Docker's
+default profile applies, which allows `ptrace`, `process_vm_readv` and
+`process_vm_writev` on kernel 4.8 and later):
 - `ptrace` - Process debugging
 - `mount` - Filesystem mounting
 - `reboot` - System reboot
@@ -507,7 +515,7 @@ This separates the API server from the execution environment entirely, but adds 
 ## Security Checklist
 
 - [ ] Install gVisor and use `security_mode: strict`
-- [ ] Enable `enable_seccomp: true`
+- [ ] Enable `enable_seccomp: true` (applies under gVisor; under runc a job runs with Docker's default profile)
 - [ ] Use HTTPS in production
 - [ ] Set appropriate resource limits
 - [ ] Keep Docker and gVisor updated

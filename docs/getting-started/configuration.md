@@ -62,7 +62,7 @@ queue_wait_timeout: 1.0   # Queue wait timeout (seconds)
 # CONTAINER SECURITY
 # ==============================================================================
 docker_image: code-executor:latest
-enable_seccomp: true           # syscall filtering
+enable_seccomp: true           # job seccomp profile, under gVisor only
 enable_cap_restrictions: true  # capability restrictions (--cap-drop=ALL)
 enable_userns: false           # user namespace (disabled for gosu compatibility)
 
@@ -145,7 +145,7 @@ export TAKO_VM_API_RATE_LIMIT_REQUESTS=120
 export TAKO_VM_API_RATE_LIMIT_WINDOW_SECONDS=60
 
 # Security features (true/false/1/0/yes/no)
-export TAKO_VM_ENABLE_SECCOMP=true       # Enable syscall filtering
+export TAKO_VM_ENABLE_SECCOMP=true       # Job seccomp profile, under gVisor only
 export TAKO_VM_ENABLE_CAP_RESTRICTIONS=true  # Enable capability restrictions
 
 # XDG Base Directory support
@@ -163,7 +163,7 @@ export XDG_DATA_HOME=/custom/data/path  # Tako VM will use $XDG_DATA_HOME/tako_v
 | `TAKO_VM_API_RATE_LIMIT_ENABLED` | Enable API rate limiting | `true` |
 | `TAKO_VM_API_RATE_LIMIT_REQUESTS` | Requests allowed per rate-limit window | `120` |
 | `TAKO_VM_API_RATE_LIMIT_WINDOW_SECONDS` | Rate-limit window duration (seconds) | `60` |
-| `TAKO_VM_ENABLE_SECCOMP` | Run one-shot jobs with the job seccomp profile; off, a job gets the session profile under gVisor and Docker's default under runc | `true` |
+| `TAKO_VM_ENABLE_SECCOMP` | Run one-shot jobs under gVisor with the job seccomp profile; off, they get the session profile. Under runc a job gets Docker's default either way | `true` |
 | `TAKO_VM_ENABLE_CAP_RESTRICTIONS` | Enable capability restrictions | `true` |
 | `XDG_DATA_HOME` | XDG base data directory | `~/.local/share` |
 
@@ -306,6 +306,6 @@ limactl shell tako-gvisor
 | `queue_wait_timeout` | Queue wait timeout (seconds) | `1.0` |
 | `container_runtime` | Container runtime (`runsc` or `runc`) | `runsc` |
 | `security_mode` | Security mode (`permissive` or `strict`) | `permissive` |
-| `enable_seccomp` | Run one-shot jobs with the job seccomp profile; off, a job gets the session profile under gVisor and Docker's default under runc | `true` |
+| `enable_seccomp` | Run one-shot jobs under gVisor with the job seccomp profile; off, they get the session profile. Under runc a job gets Docker's default either way | `true` |
 | `enable_cap_restrictions` | Enable capability restrictions (`--cap-drop=ALL`) | `true` |
 | `enable_userns` | Enable user namespace isolation | `false` |

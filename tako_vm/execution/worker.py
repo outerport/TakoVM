@@ -969,25 +969,30 @@ class CodeExecutor:
             ]
         )
 
-        # Seccomp, on native Linux only (Docker Desktop has issues with custom
-        # profiles): the job profile when enable_seccomp is on and the file
-        # exists; with enable_seccomp off, the session profile under runsc and
-        # no option under runc. Some CI environments (GitHub Actions) may have
-        # issues with custom seccomp profiles.
-        if self.config.enable_seccomp and self.config.seccomp_profile_path:
-            if is_native_linux() and self.config.seccomp_profile_path.exists():
-                cmd.append(f"--security-opt=seccomp={self.config.seccomp_profile_path}")
-            elif not is_native_linux():
-                logger.debug("Skipping custom seccomp profile on Docker Desktop")
-        elif self._runtime == "runsc" and is_native_linux():
-            # Without a profile of its own the container gets Docker's default,
-            # which a runsc registered with --oci-seccomp enforces. Docker's
-            # default answers clone3 with ENOSYS so glibc falls back to clone;
-            # runsc before release-20261012.0 returns EPERM instead, glibc does
-            # not fall back, and no thread starts. The session profile is
-            # Docker's default with clone3 allowed, as session containers get.
-            # Under runc nothing is passed and Docker's default applies.
-            cmd.append(f"--security-opt=seccomp={session_seccomp_profile_path()}")
+        # Seccomp, under runsc on native Linux only: the job profile when
+        # enable_seccomp is on and the file exists; with enable_seccomp off, the
+        # session profile. is_native_linux() reads platform.system() in this
+        # process, so a TakoVM running in a Linux container counts as native
+        # Linux on any host, Docker Desktop included.
+        #
+        # Under runc a job gets no option, whatever enable_seccomp says, and
+        # Docker's default applies. runc loads a container's filter before it
+        # drops the capability bounding set, and the job profile allows prctl
+        # only for PR_SET_NAME and PR_SET_PDEATHSIG, so runc's PR_CAPBSET_DROP
+        # is refused and the container never starts.
+        if self._runtime == "runsc" and is_native_linux():
+            if self.config.enable_seccomp and self.config.seccomp_profile_path:
+                if self.config.seccomp_profile_path.exists():
+                    cmd.append(f"--security-opt=seccomp={self.config.seccomp_profile_path}")
+            else:
+                # Without a profile of its own the container gets Docker's
+                # default, which a runsc registered with --oci-seccomp enforces.
+                # Docker's default answers clone3 with ENOSYS so glibc falls back
+                # to clone; runsc before release-20261012.0 returns EPERM
+                # instead, glibc does not fall back, and no thread starts. The
+                # session profile is Docker's default with clone3 allowed, as
+                # session containers get.
+                cmd.append(f"--security-opt=seccomp={session_seccomp_profile_path()}")
 
         # Add environment variables from job type (with validation)
         for key, value in job_type.environment.items():
