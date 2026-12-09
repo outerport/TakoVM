@@ -405,8 +405,15 @@ class CodeExecutor:
             output_file = output_dir / "result.json"
             if output_file.exists():
                 try:
-                    output_data = json.loads(output_file.read_text())
+                    output_data = json.loads(output_file.read_bytes().decode("utf-8"))
                     result["output"] = output_data
+                except UnicodeDecodeError:
+                    # The caller reads the output as data, so bytes that are not UTF-8 fail a job that
+                    # otherwise succeeded. A failed job keeps its own error.
+                    result["output"] = None
+                    if result.get("success"):
+                        result["success"] = False
+                        result["error"] = "result.json could not be decoded: it is not valid UTF-8"
                 except json.JSONDecodeError as e:
                     logger.warning(f"Failed to parse output JSON: {e}")
                     result["output"] = None
@@ -591,9 +598,14 @@ class CodeExecutor:
 
             # Read main JSON result (if present)
             output_file = output_dir / "result.json"
+            result_json_error: Optional[str] = None
             if output_file.exists():
                 try:
-                    record.result_json = json.loads(output_file.read_text(encoding="utf-8"))
+                    record.result_json = json.loads(output_file.read_bytes().decode("utf-8"))
+                except UnicodeDecodeError:
+                    # The caller reads the output as data, so bytes that are not UTF-8 fail a job that
+                    # otherwise succeeded. A failed job keeps its own error.
+                    result_json_error = "result.json could not be decoded: it is not valid UTF-8"
                 except json.JSONDecodeError:
                     pass
 
@@ -641,6 +653,9 @@ class CodeExecutor:
                     message="Execution exceeded memory limit",
                     phase=phase,
                 )
+            elif result.get("success") and result_json_error is not None:
+                record.status = "failed"
+                record.error = ExecutionError(type="encoding_error", message=result_json_error)
             elif result.get("success"):
                 record.status = "succeeded"
             else:

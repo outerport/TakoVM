@@ -62,7 +62,7 @@ Tako VM automatically classifies errors into specific types for easier handling:
 | `file_not_found` | FileNotFoundError | File doesn't exist |
 | `recursion_error` | RecursionError | Stack overflow |
 | `division_error` | ZeroDivisionError | Division by zero |
-| `encoding_error` | UnicodeError | Encoding/decoding failure |
+| `encoding_error` | UnicodeError | Encoding/decoding failure, or `/output/result.json` is not valid UTF-8 |
 | `json_error` | JSONDecodeError | Invalid JSON |
 
 ### System Errors
